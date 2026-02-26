@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ADM A&M.IA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/aws-sdk/2.1363.0/aws-sdk.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        darkBg: '#0f172a',    // Slate 900
+                        darkPanel: '#1e293b', // Slate 800
+                        blueAccent: '#3b82f6', // Blue 500
+                        blueHover: '#2563eb',  // Blue 600
+                        jarvisCyan: '#00f0ff',
+                        jarvisDark: '#0a0f18'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Estilos personalizados para scrollbar e transições */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #3b82f6; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #2563eb; }
+        .tab-content { display: none; animation: fadeIn 0.3s ease-in-out; }
+        .tab-content.active { display: block; }
+        .brain-tab-content { display: none; animation: fadeIn 0.3s ease-in-out; }
+        .brain-tab-content.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .btn-active { background-color: #1e293b; color: #3b82f6; border-right: 4px solid #3b82f6; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        
+        /* Modal transitions */
+        .modal-overlay { opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
+        .modal-overlay.active { opacity: 1; pointer-events: auto; }
+        .modal-content { transform: scale(0.95); transition: transform 0.3s ease; }
+        .modal-overlay.active .modal-content { transform: scale(1); }
+        
+        /* Mic & Tool pulse animation */
+        @keyframes pulse-mic { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+        .mic-active { animation: pulse-mic 1s infinite; background-color: #ef4444 !important; } /* Red-500 */
+        .tool-active { background-color: #3b82f6 !important; border-color: #60a5fa !important; color: white !important; }
+
+        /* JARVIS INTERFACE STYLES */
+        .jarvis-container {
+            background: radial-gradient(circle at center, #111a28 0%, #05080c 100%);
+        }
+        .orb-wrapper { position: relative; width: 160px; height: 160px; display: flex; justify-content: center; align-items: center; margin: 0 auto; }
+        .orb-core { 
+            width: 90px; height: 90px; 
+            background: radial-gradient(circle, #e0ffff 0%, #00aaff 40%, #0055ff 80%, transparent 100%); 
+            border-radius: 50%; 
+            box-shadow: 0 0 40px #00aaff, 0 0 80px #00aaff inset; 
+            transition: all 0.3s ease;
+        }
+        .orb-ring { 
+            position: absolute; width: 140px; height: 140px; 
+            border: 1px solid rgba(0, 240, 255, 0.2); border-radius: 50%; 
+            border-top: 2px solid #00f0ff; border-bottom: 2px solid #00f0ff;
+            animation: spin 6s linear infinite; 
+        }
+        .orb-ring-2 { 
+            position: absolute; width: 160px; height: 160px; 
+            border: 1px solid rgba(0, 240, 255, 0.1); border-radius: 50%; 
+            border-left: 2px solid #00aaff; border-right: 2px solid #00aaff;
+            animation: spin-reverse 8s linear infinite; 
+        }
+        .orb-particles {
+            position: absolute; width: 100%; height: 100%;
+            background-image: radial-gradient(circle, #00f0ff 1px, transparent 1px);
+            background-size: 20px 20px;
+            border-radius: 50%;
+            opacity: 0.3;
+            animation: spin 20s linear infinite;
+        }
+        
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        @keyframes spin-reverse { 100% { transform: rotate(-360deg); } }
+        
+        /* Jarvis States */
+        .jarvis-speaking { animation: pulse-speak 1.5s infinite alternate; }
+        .jarvis-listening .orb-core { 
+            background: radial-gradient(circle, #ffaaaa 0%, #ff0055 40%, #aa0044 80%, transparent 100%);
+            box-shadow: 0 0 40px #ff0055, 0 0 80px #ff0055 inset; 
+        }
+        .jarvis-listening .orb-ring { border-top-color: #ff0055; border-bottom-color: #ff0055; }
+        .jarvis-listening .orb-ring-2 { border-left-color: #ff0055; border-right-color: #ff0055; }
+
+        @keyframes pulse-speak { 
+            0% { transform: scale(0.9); opacity: 0.8; box-shadow: 0 0 30px #00aaff; filter: brightness(1); } 
+            100% { transform: scale(1.15); opacity: 1; box-shadow: 0 0 70px #00f0ff, 0 0 30px #fff; filter: brightness(1.5); } 
+        }
+    </style>
+</head>
+<body class="bg-darkBg text-gray-200 h-screen flex flex-col md:flex-row overflow-hidden font-sans">
+
+    <!-- Header Mobile -->
+    <header class="md:hidden bg-darkPanel p-4 flex justify-between items-center border-b border-gray-700 z-20">
+        <div class="flex items-center gap-3 site-logo-container">
+            <i class="fa-solid fa-robot text-blueAccent text-2xl default-logo"></i>
+            <h1 class="text-xl font-bold text-white tracking-wider">A&M<span class="text-blueAccent">.IA</span></h1>
+        </div>
+        <button onclick="toggleSidebar()" class="text-gray-400 hover:text-white p-2">
+            <i class="fa-solid fa-bars text-2xl"></i>
+        </button>
+    </header>
+
+    <!-- Overlay do Sidebar Mobile -->
+    <div id="mobile-overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-black/50 z-30 hidden md:hidden"></div>
+
+    <!-- Sidebar de Navegação -->
+    <aside id="sidebar" class="w-64 bg-darkPanel flex-col shadow-2xl z-40 fixed inset-y-0 left-0 transform -translate-x-full md:relative md:translate-x-0 transition-transform duration-300 flex">
+        <div class="p-6 border-b border-gray-700 flex justify-between items-center">
+            <div class="flex items-center gap-3 site-logo-container">
+                <i class="fa-solid fa-robot text-blueAccent text-3xl default-logo"></i>
+                <img src="" alt="Logo" class="custom-logo hidden w-10 h-10 object-contain rounded">
+                <h1 class="text-2xl font-bold text-white tracking-wider hidden md:block">A&M<span class="text-blueAccent">.IA</span></h1>
+            </div>
+            <button onclick="toggleSidebar()" class="md:hidden text-gray-400 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
+        </div>
+        <nav class="flex-1 mt-6 overflow-y-auto">
+            <button onclick="switchTab('dashboard', this)" class="nav-btn btn-active w-full flex items-center gap-3 px-6 py-4 text-left text-gray-400 hover:bg-gray-800 hover:text-blueAccent transition-colors">
+                <i class="fa-solid fa-chart-pie w-5"></i> Dashboard
+            </button>
+            <button onclick="switchTab('cerebro', this)" class="nav-btn w-full flex items-center gap-3 px-6 py-4 text-left text-gray-400 hover:bg-gray-800 hover:text-blueAccent transition-colors">
+                <i class="fa-solid fa-brain w-5"></i> Cérebro
+            </button>
+            <button onclick="switchTab('usuarios', this)" class="nav-btn w-full flex items-center gap-3 px-6 py-4 text-left text-gray-400 hover:bg-gray-800 hover:text-blueAccent transition-colors">
+                <i class="fa-solid fa-users w-5"></i> Usuários
+            </button>
+            <button onclick="switchTab('configuracoes', this)" class="nav-btn w-full flex items-center gap-3 px-6 py-4 text-left text-gray-400 hover:bg-gray-800 hover:text-blueAccent transition-colors">
+                <i class="fa-solid fa-sliders w-5"></i> Configurações do Site
+            </button>
+        </nav>
+        <div class="p-4 text-xs text-gray-500 text-center border-t border-gray-700">
+            Painel Admin v2.0
+        </div>
+    </aside>
+
+    <!-- Área de Conteúdo Principal -->
+    <main class="flex-1 overflow-y-auto p-4 md:p-8 relative">
+        
+        <!-- Notificações Toast -->
+        <div id="toast" class="fixed top-5 right-5 bg-blueAccent text-white px-6 py-3 rounded shadow-lg transform translate-x-full transition-transform duration-300 z-50">
+            Mensagem aqui
+        </div>
+
+        <!-- ABA: DASHBOARD -->
+        <section id="dashboard" class="tab-content active">
+            <h2 class="text-2xl md:text-3xl font-bold text-white mb-6 md:mb-8 border-b border-gray-700 pb-2">Dashboard Geral</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="bg-darkPanel p-6 rounded-lg shadow-md border border-gray-700 border-l-4 border-l-blueAccent">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-gray-400 text-sm">Total de Usuários</p>
+                            <h3 class="text-3xl font-bold text-white mt-1" id="dash-users-count">0</h3>
+                        </div>
+                        <i class="fa-solid fa-users text-4xl text-gray-600"></i>
+                    </div>
+                </div>
+                <div class="bg-darkPanel p-6 rounded-lg shadow-md border border-gray-700 border-l-4 border-l-green-500">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-gray-400 text-sm">Mídias (Sistema Geral)</p>
+                            <h3 class="text-3xl font-bold text-white mt-1" id="dash-files-count">0</h3>
+                        </div>
+                        <i class="fa-solid fa-file-video text-4xl text-gray-600"></i>
+                    </div>
+                </div>
+                <div class="bg-darkPanel p-6 rounded-lg shadow-md border border-gray-700 border-l-4 border-l-purple-500">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-gray-400 text-sm">Tamanho do Cérebro</p>
+                            <h3 class="text-3xl font-bold text-white mt-1" id="dash-brain-count">0 <span class="text-sm font-normal text-gray-400">itens</span></h3>
+                        </div>
+                        <i class="fa-solid fa-brain text-4xl text-gray-600"></i>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mt-8 bg-darkPanel p-6 rounded-lg shadow-md border border-gray-700">
+                <h3 class="text-xl font-semibold mb-4 text-blue-400">Bem-vindo ao Centro de Controle</h3>
+                <p class="text-gray-400 leading-relaxed text-sm md:text-base">
+                    Este é o seu painel centralizado A&M.IA adaptável. Aqui você gerencia usuários, alimenta a IA em todas as modalidades na aba Cérebro, gerencia suas configurações de API, Logo e arquivos R2 de qualquer dispositivo.
+                </p>
+            </div>
+        </section>
+
+        <!-- ABA: CÉREBRO (IA) -->
+        <section id="cerebro" class="tab-content">
+            <h2 class="text-2xl md:text-3xl font-bold text-white mb-6 border-b border-gray-700 pb-2 flex items-center gap-3">
+                <i class="fa-solid fa-brain text-blueAccent"></i> Cérebro (Base de Conhecimento)
+            </h2>
+
+            <!-- Navegação das Mini-Abas do Cérebro -->
+            <div class="flex overflow-x-auto border-b border-gray-700 mb-6 gap-2 scrollbar-hide pb-1">
+                <button onclick="switchBrainTab('brain-chat', this)" class="brain-tab-btn px-4 py-2 bg-blueAccent text-white rounded-t-lg font-semibold whitespace-nowrap transition-colors text-sm md:text-base"><i class="fa-solid fa-comments mr-2"></i>Chat IA</button>
+                <button onclick="switchBrainTab('brain-videos', this)" class="brain-tab-btn px-4 py-2 bg-gray-800 text-gray-400 hover:text-white rounded-t-lg font-semibold whitespace-nowrap transition-colors text-sm md:text-base"><i class="fa-solid fa-video mr-2"></i>Vídeos</button>
+                <button onclick="switchBrainTab('brain-imagens', this)" class="brain-tab-btn px-4 py-2 bg-gray-800 text-gray-400 hover:text-white rounded-t-lg font-semibold whitespace-nowrap transition-colors text-sm md:text-base"><i class="fa-solid fa-image mr-2"></i>Imagens</button>
+                <button onclick="switchBrainTab('brain-audios', this)" class="brain-tab-btn px-4 py-2 bg-gray-800 text-gray-400 hover:text-white rounded-t-lg font-semibold whitespace-nowrap transition-colors text-sm md:text-base"><i class="fa-solid fa-headphones mr-2"></i>Áudios</button>
+                <button onclick="switchBrainTab('brain-links', this)" class="brain-tab-btn px-4 py-2 bg-gray-800 text-gray-400 hover:text-white rounded-t-lg font-semibold whitespace-nowrap transition-colors text-sm md:text-base"><i class="fa-solid fa-link mr-2"></i>Links</button>
+                <button onclick="switchBrainTab('brain-textos', this)" class="brain-tab-btn px-4 py-2 bg-gray-800 text-gray-400 hover:text-white rounded-t-lg font-semibold whitespace-nowrap transition-colors text-sm md:text-base"><i class="fa-solid fa-font mr-2"></i>Textos</button>
+                <button onclick="switchBrainTab('brain-codigos', this)" class="brain-tab-btn px-4 py-2 bg-gray-800 text-gray-400 hover:text-white rounded-t-lg font-semibold whitespace-nowrap transition-colors text-sm md:text-base"><i class="fa-solid fa-code mr-2"></i>Códigos</button>
+                <button onclick="switchBrainTab('brain-docs', this)" class="brain-tab-btn px-4 py-2 bg-gray-800 text-gray-400 hover:text-white rounded-t-lg font-semibold whitespace-nowrap transition-colors text-sm md:text-base"><i class="fa-solid fa-file-pdf mr-2"></i>Documentos</button>
+            </div>
+
+            <!-- CONTEÚDO: CHAT IA -->
+            <div id="brain-chat" class="brain-tab-content active">
+                <div class="flex flex-col h-[65vh] md:h-[75vh] bg-darkPanel rounded-lg border border-gray-700 shadow-lg overflow-hidden relative">
+                    
+                    <!-- VISÃO PADRÃO (TEXTO/MODO NORMAL) -->
+                    <div id="standard-chat-view" class="flex-1 flex flex-col overflow-hidden w-full h-full relative">
+                        
+                        <div id="chat-box" class="flex-1 p-4 md:p-6 overflow-y-auto space-y-4 bg-[#151e2b]">
+                            <div class="flex gap-4">
+                                <div class="w-8 h-8 md:w-10 md:h-10 shrink-0 rounded-full bg-blueAccent flex items-center justify-center text-white font-bold"><i class="fa-solid fa-robot"></i></div>
+                                <div class="bg-gray-800 p-3 md:p-4 rounded-lg rounded-tl-none max-w-[85%] text-gray-200 border border-gray-700 text-sm md:text-base">
+                                    Olá! O chat está conectado ao Cérebro e ao R2. Selecione uma ferramenta abaixo, envie arquivos, ou ative o J.A.R.V.I.S. para uma experiência imersiva de voz com o modelo Async configurado.
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- OVERLAY PRÉVIA DE CÓDIGO -->
+                        <div id="code-preview-overlay" class="hidden absolute inset-0 z-30 bg-[#0f172a] flex flex-col transition-all">
+                            <div class="p-3 bg-gray-900 border-b border-gray-700 flex justify-between items-center shadow-md">
+                                <h3 class="font-bold text-white flex items-center"><i class="fa-solid fa-desktop text-blueAccent mr-2"></i> Prévia do Site (Renderização)</h3>
+                                <button onclick="closeCodePreview()" class="text-gray-400 hover:text-white px-3 py-1 hover:bg-gray-800 rounded transition-colors"><i class="fa-solid fa-xmark mr-2"></i> Fechar</button>
+                            </div>
+                            <iframe id="code-preview-iframe" class="flex-1 w-full h-full border-none bg-white"></iframe>
+                        </div>
+                        
+                        <!-- Toolbar de Geração (Ferramentas) -->
+                        <div class="flex flex-wrap gap-2 p-2 md:p-3 bg-gray-900 border-t border-gray-700 text-xs md:text-sm items-center">
+                            <span class="text-gray-400 font-semibold flex items-center mr-2"><i class="fa-solid fa-wand-magic-sparkles text-yellow-500 mr-1"></i> Ação da IA:</span>
+                            <button type="button" onclick="setAiMode('imagem', this)" class="ai-tool-btn px-3 py-1.5 bg-gray-800 text-gray-300 hover:bg-gray-700 rounded border border-gray-700 transition-colors flex items-center"><i class="fa-solid fa-image mr-2"></i> Imagem</button>
+                            <button type="button" onclick="setAiMode('video', this)" class="ai-tool-btn px-3 py-1.5 bg-gray-800 text-gray-300 hover:bg-gray-700 rounded border border-gray-700 transition-colors flex items-center"><i class="fa-solid fa-video mr-2"></i> Vídeo</button>
+                            <button type="button" onclick="setAiMode('codigo', this)" class="ai-tool-btn px-3 py-1.5 bg-gray-800 text-gray-300 hover:bg-gray-700 rounded border border-gray-700 transition-colors flex items-center"><i class="fa-solid fa-code mr-2"></i> Código</button>
+                            <button type="button" onclick="setAiMode('texto', this)" class="ai-tool-btn px-3 py-1.5 bg-gray-800 text-gray-300 hover:bg-gray-700 rounded border border-gray-700 transition-colors flex items-center"><i class="fa-solid fa-font mr-2"></i> Texto</button>
+                            <button type="button" onclick="setAiMode('normal', this)" class="ai-tool-btn tool-active px-3 py-1.5 bg-gray-800 text-gray-300 hover:bg-gray-700 rounded border border-gray-700 transition-colors flex items-center"><i class="fa-solid fa-comment mr-2"></i> Normal</button>
+                            
+                            <!-- BOTÃO JARVIS A&M -->
+                            <button type="button" onclick="toggleJarvisMode()" class="ml-auto px-4 py-1.5 bg-blue-900/40 text-cyan-400 hover:bg-blue-800/60 hover:text-cyan-200 rounded border border-blue-500/50 transition-colors flex items-center font-bold shadow-[0_0_10px_rgba(0,255,255,0.15)]">
+                                <i class="fa-brands fa-react animate-[spin_4s_linear_infinite] mr-2"></i> Iniciar J.A.R.V.I.S.
+                            </button>
+                        </div>
+
+                        <!-- Área de Entrada de Mensagem e Anexos -->
+                        <div class="p-3 md:p-4 bg-darkPanel border-t border-gray-700">
+                            <div id="chat-attachment-preview" class="hidden mb-3 text-sm text-blue-400 flex items-center gap-2 bg-blue-900/20 p-2 rounded border border-blue-500/30">
+                                <i class="fa-solid fa-file-circle-check"></i> 
+                                <span id="chat-attachment-name" class="font-medium truncate flex-1"></span>
+                                <button type="button" onclick="removeChatAttachment()" class="text-red-400 hover:text-red-300 p-1"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+
+                            <form id="ia-form" class="flex gap-2 md:gap-3 items-center">
+                                <label for="chat-file-upload" class="bg-gray-700 hover:bg-gray-600 text-white px-3 py-2 md:px-4 md:py-3 rounded-lg font-semibold transition-colors cursor-pointer flex items-center justify-center shrink-0" title="Anexar Arquivo na Conversa">
+                                    <i class="fa-solid fa-paperclip"></i>
+                                </label>
+                                <input type="file" id="chat-file-upload" class="hidden">
+
+                                <button type="button" id="mic-btn" class="bg-gray-700 hover:bg-gray-600 text-white px-3 py-2 md:px-4 md:py-3 rounded-lg font-semibold transition-colors flex items-center justify-center shrink-0" title="Falar com a IA">
+                                    <i class="fa-solid fa-microphone"></i>
+                                </button>
+                                
+                                <input type="text" id="ia-input" placeholder="Digite, anexe ou fale..." class="flex-1 bg-gray-900 text-white border border-gray-600 rounded-lg px-3 py-2 md:px-4 md:py-3 focus:outline-none focus:border-blueAccent transition-colors text-sm md:text-base" required>
+                                
+                                <button type="submit" id="ia-btn" class="bg-blueAccent hover:bg-blueHover text-white px-4 py-2 md:px-6 md:py-3 rounded-lg font-semibold transition-colors flex items-center gap-2 shrink-0">
+                                    <i class="fa-solid fa-paper-plane"></i> <span class="hidden md:inline">Enviar</span>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- VISÃO J.A.R.V.I.S. (OVERLAY IMERSIVO) -->
+                    <div id="jarvis-interface-view" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center jarvis-container">
+                        <button onclick="toggleJarvisMode()" class="absolute top-4 right-4 text-gray-500 hover:text-white p-2 text-xl transition-colors" title="Sair do Modo J.A.R.V.I.S.">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                        <div class="orb-wrapper mb-8" id="jarvis-visualizer">
+                            <div class="orb-particles"></div>
+                            <div class="orb-ring"></div>
+                            <div class="orb-ring-2"></div>
+                            <div id="jarvis-orb-core" class="orb-core"></div>
+                        </div>
+                        <h2 class="text-2xl md:text-3xl font-bold text-white tracking-[0.4em] mb-3 font-mono opacity-90">J.A.R.V.I.S. A&M.</h2>
+                        <p id="jarvis-status-text" class="text-jarvisCyan text-sm font-semibold tracking-wider uppercase mb-10 h-6">● Pronto para iniciar</p>
+                        <div class="flex gap-6 bg-black/40 p-4 rounded-3xl border border-gray-800/80 backdrop-blur-md">
+                            <button id="jarvis-mute-btn" onclick="stopJarvisSpeech()" class="w-12 h-12 rounded-2xl bg-gray-800/80 text-gray-400 hover:text-white hover:bg-gray-700 flex items-center justify-center transition-all shadow-inner" title="Interromper fala">
+                                <i class="fa-solid fa-volume-xmark"></i>
+                            </button>
+                            <button id="jarvis-listen-btn" onclick="toggleJarvisListening()" class="w-16 h-16 rounded-full bg-blue-900/60 text-jarvisCyan border border-jarvisCyan flex items-center justify-center text-2xl hover:bg-blue-800/80 transition-all shadow-[0_0_20px_rgba(0,255,255,0.3)]">
+                                <i class="fa-solid fa-microphone"></i>
+                            </button>
+                            <button onclick="toggleJarvisMode()" class="w-12 h-12 rounded-2xl bg-red-900/30 text-red-400 border border-red-900/50 hover:bg-red-900/60 hover:text-red-200 flex items-center justify-center transition-all" title="Desconectar">
+                                <i class="fa-solid fa-phone-slash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VÍDEOS -->
+            <div id="brain-videos" class="brain-tab-content">
+                <div class="bg-darkPanel p-4 md:p-6 rounded-lg border border-gray-700">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                        <h3 class="text-xl font-semibold text-gray-200">Base de Vídeos (Cloud R2)</h3>
+                        <button onclick="openBrainAddModal('Vídeo', 'video/*', 'fa-video')" class="w-full md:w-auto bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white px-4 py-2 rounded font-semibold transition-colors"><i class="fa-solid fa-plus mr-1"></i> Adicionar</button>
+                    </div>
+                    <div id="grid-videos" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                        <div id="empty-videos" class="col-span-full text-center text-gray-500 py-12 border-2 border-dashed border-gray-700 rounded-lg bg-gray-900/50">
+                            <i class="fa-solid fa-video text-4xl mb-3 opacity-50"></i><br>Nenhum vídeo treinado.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- IMAGENS -->
+            <div id="brain-imagens" class="brain-tab-content">
+                <div class="bg-darkPanel p-4 md:p-6 rounded-lg border border-gray-700">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                        <h3 class="text-xl font-semibold text-gray-200">Base de Imagens (Cloud R2)</h3>
+                        <button onclick="openBrainAddModal('Imagem', 'image/*', 'fa-image')" class="w-full md:w-auto bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white px-4 py-2 rounded font-semibold transition-colors"><i class="fa-solid fa-plus mr-1"></i> Adicionar</button>
+                    </div>
+                    <div id="grid-imagens" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                        <div id="empty-imagens" class="col-span-full text-center text-gray-500 py-12 border-2 border-dashed border-gray-700 rounded-lg bg-gray-900/50">
+                            <i class="fa-solid fa-image text-4xl mb-3 opacity-50"></i><br>Nenhuma imagem treinada.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ÁUDIOS -->
+            <div id="brain-audios" class="brain-tab-content">
+                <div class="bg-darkPanel p-4 md:p-6 rounded-lg border border-gray-700">
+                    <div class="flex gap-6 border-b border-gray-700 mb-6 pb-2 overflow-x-auto">
+                        <button onclick="toggleAudioSubTab('geral', this)" class="audio-sub-btn text-blueAccent border-b-2 border-blueAccent pb-2 font-semibold transition-colors whitespace-nowrap"><i class="fa-solid fa-headphones mr-2"></i>Base de Áudios</button>
+                        <button onclick="toggleAudioSubTab('jarvis', this)" class="audio-sub-btn text-gray-400 hover:text-white pb-2 font-semibold transition-colors whitespace-nowrap flex items-center"><i class="fa-solid fa-microphone-lines mr-2"></i>Voz do J.A.R.V.I.S.</button>
+                    </div>
+                    <div id="sub-audio-geral" class="audio-sub-content">
+                        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                            <p class="text-sm text-gray-400">Adicione áudios musicais, locuções, batidas e efeitos para a IA usar como referência.</p>
+                            <button onclick="openBrainAddModal('Áudio', 'audio/*', 'fa-headphones')" class="w-full md:w-auto bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white px-4 py-2 rounded font-semibold transition-colors shrink-0"><i class="fa-solid fa-plus mr-1"></i> Adicionar Áudio</button>
+                        </div>
+                        <div id="grid-audios" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+                    </div>
+                    <div id="sub-audio-jarvis" class="audio-sub-content hidden">
+                        <div class="mb-6">
+                            <h3 class="text-xl font-semibold text-gray-200 mb-2">Configuração Exclusiva de Voz</h3>
+                            <p class="text-sm text-gray-400">Aqui você define a voz clonada do J.A.R.V.I.S. Os áudios enviados nesta aba indicam ao seu painel para usar a rota /api/voice.</p>
+                        </div>
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div class="bg-gray-900 p-5 rounded-lg border border-gray-700">
+                                <h4 class="font-bold text-white mb-2 flex items-center"><i class="fa-solid fa-cloud-arrow-up text-blueAccent mr-2"></i> 1. Modelos de Voz (R2)</h4>
+                                <button onclick="openBrainAddModal('Voz Jarvis', 'audio/*', 'fa-microphone-lines')" class="w-full bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white px-4 py-2 rounded font-semibold transition-colors"><i class="fa-solid fa-upload mr-2"></i> Upload da Voz Específica</button>
+                                <div id="grid-voz-jarvis" class="mt-4 flex flex-col gap-2"></div>
+                            </div>
+                            <div class="bg-gray-900 p-5 rounded-lg border border-gray-700">
+                                <h4 class="font-bold text-white mb-2 flex items-center"><i class="fa-solid fa-microchip text-green-400 mr-2"></i> 2. Definir Voz Ativa</h4>
+                                <select id="jarvis-native-voice-select" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-2 mb-4 focus:border-blueAccent focus:outline-none"><option value="">Aguarde...</option></select>
+                                <button onclick="testAndSaveJarvisVoice()" class="w-full bg-blueAccent hover:bg-blueHover text-white px-4 py-2 rounded font-bold transition-colors flex items-center justify-center"><i class="fa-solid fa-play mr-2"></i> Salvar e Testar Voz</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- LINKS, TEXTOS, CÓDIGOS, DOCS (Mantidos minimalistas para poupar espaço visual) -->
+            <div id="brain-links" class="brain-tab-content"><div class="bg-darkPanel p-4 md:p-6 rounded-lg border border-gray-700"><button onclick="openBrainAddModal('Link', 'url', 'fa-link')" class="bg-gray-800 text-white px-4 py-2 rounded"><i class="fa-solid fa-plus mr-1"></i> Adicionar URL</button><div id="grid-links" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4"></div></div></div>
+            <div id="brain-textos" class="brain-tab-content"><div class="bg-darkPanel p-4 md:p-6 rounded-lg border border-gray-700"><button onclick="openBrainAddModal('Texto', 'textarea', 'fa-font')" class="bg-gray-800 text-white px-4 py-2 rounded"><i class="fa-solid fa-plus mr-1"></i> Adicionar Texto</button><div id="grid-textos" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4"></div></div></div>
+            <div id="brain-codigos" class="brain-tab-content"><div class="bg-darkPanel p-4 md:p-6 rounded-lg border border-gray-700"><button onclick="openBrainAddModal('Código', 'textarea', 'fa-code')" class="bg-gray-800 text-white px-4 py-2 rounded"><i class="fa-solid fa-plus mr-1"></i> Adicionar Snippet</button><div id="grid-codigos" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4"></div></div></div>
+            <div id="brain-docs" class="brain-tab-content"><div class="bg-darkPanel p-4 md:p-6 rounded-lg border border-gray-700"><button onclick="openBrainAddModal('Documento', '.pdf,.doc,.docx,.html,.txt', 'fa-file-pdf')" class="bg-gray-800 text-white px-4 py-2 rounded"><i class="fa-solid fa-plus mr-1"></i> Adicionar Arquivo</button><div id="grid-docs" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4"></div></div></div>
+        </section>
+
+        <!-- ABA: USUÁRIOS -->
+        <section id="usuarios" class="tab-content">
+            <h2 class="text-2xl md:text-3xl font-bold text-white mb-6 md:mb-8 border-b border-gray-700 pb-2">Gerenciamento de Usuários</h2>
+            <div class="bg-darkPanel p-4 md:p-6 rounded-lg border border-gray-700 mb-8">
+                <form id="user-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <input type="text" id="user-name" placeholder="Nome Completo" class="bg-gray-900 text-white border border-gray-600 rounded px-4 py-2" required>
+                    <input type="email" id="user-email" placeholder="E-mail" class="bg-gray-900 text-white border border-gray-600 rounded px-4 py-2" required>
+                    <select id="user-role" class="bg-gray-900 text-white border border-gray-600 rounded px-4 py-2"><option value="Admin">Administrador</option><option value="User">Usuário Comum</option></select>
+                    <button type="submit" class="bg-blueAccent hover:bg-blueHover text-white font-semibold rounded py-2">Cadastrar</button>
+                </form>
+            </div>
+            <div class="bg-darkPanel rounded-lg border border-gray-700 overflow-x-auto">
+                <table class="w-full text-left border-collapse min-w-[600px]">
+                    <thead><tr class="bg-gray-800 text-gray-400 text-sm uppercase tracking-wider"><th class="p-4 border-b border-gray-700">Nome</th><th class="p-4 border-b border-gray-700">E-mail</th><th class="p-4 border-b border-gray-700">Permissão</th><th class="p-4 border-b border-gray-700 text-right">Ações</th></tr></thead>
+                    <tbody id="users-table-body" class="divide-y divide-gray-700"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- ABA: CONFIGURAÇÕES DO SITE -->
+        <section id="configuracoes" class="tab-content">
+            <h2 class="text-2xl md:text-3xl font-bold text-white mb-6 md:mb-8 border-b border-gray-700 pb-2">Configurações do Site</h2>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                <div class="bg-darkPanel p-6 rounded-lg border border-gray-700">
+                    <h3 class="text-xl font-semibold mb-4 text-blue-400"><i class="fa-solid fa-palette mr-2"></i>Identidade Visual</h3>
+                    <div class="flex items-center gap-6">
+                        <div id="logo-preview-container" class="w-24 h-24 bg-gray-900 rounded border-2 border-dashed border-gray-600 flex items-center justify-center overflow-hidden">
+                            <i class="fa-solid fa-robot text-4xl text-gray-500 default-logo"></i><img id="logo-preview-img" src="" class="hidden w-full h-full object-contain">
+                        </div>
+                        <div class="flex-1">
+                            <input type="file" id="logo-input" accept="image/*" class="hidden">
+                            <label for="logo-input" class="cursor-pointer bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white px-4 py-2 rounded font-semibold transition-colors block text-center mb-2">Selecionar Nova Logo</label>
+                            <button onclick="removerLogo()" class="w-full text-red-400 hover:text-red-300 text-sm">Remover Logo</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-darkPanel p-6 rounded-lg border border-gray-700">
+                    <h3 class="text-xl font-semibold mb-4 text-blue-400"><i class="fa-solid fa-cloud-arrow-up mr-2"></i>Gerenciador Cloud</h3>
+                    <form id="upload-form" class="flex flex-col gap-3">
+                        <input type="file" id="file-input" class="hidden" accept="image/*,video/*,audio/*" required>
+                        <label for="file-input" class="cursor-pointer flex items-center justify-center w-full bg-gray-900 border-2 border-dashed border-gray-600 rounded-lg p-4 text-center">
+                            <div id="file-label-content" class="flex flex-col items-center"><i class="fa-solid fa-file-arrow-up text-2xl text-gray-400 mb-1"></i><p class="text-xs text-gray-400">Selecionar arquivo</p></div>
+                        </label>
+                        <button type="submit" id="upload-btn" class="w-full py-2 bg-blueAccent text-white font-bold rounded flex justify-center gap-2"><i class="fa-solid fa-upload"></i> Fazer Upload</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- APIS E CONEXÕES -->
+            <div class="bg-darkPanel p-6 rounded-lg border border-gray-700 mb-8">
+                <h3 class="text-xl font-semibold mb-2 text-blue-400"><i class="fa-solid fa-network-wired mr-2"></i>APIs e Conexões</h3>
+                <form id="api-config-form" class="space-y-6">
+                    <div class="p-4 bg-gray-900 rounded border border-gray-700">
+                        <h4 class="font-bold text-green-400 mb-3"><i class="fa-solid fa-server mr-2"></i>Servidor de IA (Backend Customizado)</h4>
+                        <div class="grid grid-cols-1 gap-4">
+                            <div><label class="text-xs text-gray-500 block">URL da API Node.js/Vercel (Chat e Geração)</label><input type="text" id="cfg-api-url" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-1.5 focus:border-blueAccent" placeholder="https://meu-backend-ia.vercel.app/api/chat"></div>
+                        </div>
+                    </div>
+                    <!-- Cloudflare R2 -->
+                    <div class="p-4 bg-gray-900 rounded border border-gray-700">
+                        <h4 class="font-bold text-orange-400 mb-3"><i class="fa-solid fa-cloud mr-2"></i>Cloudflare R2</h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div><label class="text-xs text-gray-500 block">Account ID</label><input type="password" id="cfg-r2-acc" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-1.5"></div>
+                            <div><label class="text-xs text-gray-500 block">Bucket Name</label><input type="text" id="cfg-r2-bucket" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-1.5"></div>
+                            <div><label class="text-xs text-gray-500 block">Access Key ID</label><input type="password" id="cfg-r2-ak" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-1.5"></div>
+                            <div><label class="text-xs text-gray-500 block">Secret Access Key</label><input type="password" id="cfg-r2-sk" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-1.5"></div>
+                        </div>
+                    </div>
+                    <!-- Firebase -->
+                    <div class="p-4 bg-gray-900 rounded border border-gray-700">
+                        <h4 class="font-bold text-yellow-500 mb-3"><i class="fa-solid fa-database mr-2"></i>Firebase Database</h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div><label class="text-xs text-gray-500 block">API Key</label><input type="password" id="cfg-fb-key" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-1.5"></div>
+                            <div><label class="text-xs text-gray-500 block">Project ID</label><input type="text" id="cfg-fb-pid" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-1.5"></div>
+                            <div><label class="text-xs text-gray-500 block">Auth Domain</label><input type="text" id="cfg-fb-auth" class="w-full bg-gray-800 text-white border border-gray-600 rounded px-3 py-1.5"></div>
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-3 mt-4">
+                        <button type="button" onclick="restaurarConfiguracoesPadrao()" class="px-6 py-2 border border-gray-600 text-white rounded">Restaurar</button>
+                        <button type="submit" class="px-6 py-2 bg-blueAccent text-white font-bold rounded"><i class="fa-solid fa-save mr-2"></i>Salvar Conexões</button>
+                    </div>
+                </form>
+            </div>
+            
+            <div class="bg-darkPanel rounded-lg border border-gray-700 overflow-x-auto mt-8">
+                <table class="w-full text-left border-collapse min-w-[600px]">
+                    <thead><tr class="bg-gray-800 text-gray-400 text-sm uppercase tracking-wider"><th class="p-4 border-b border-gray-700 w-16">Tipo</th><th class="p-4 border-b border-gray-700">Nome</th><th class="p-4 border-b border-gray-700">Tamanho</th><th class="p-4 border-b border-gray-700">Data</th><th class="p-4 border-b border-gray-700 text-right">Ação</th></tr></thead>
+                    <tbody id="files-table-body" class="divide-y divide-gray-700"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- MODAL -->
+    <div id="brain-modal-overlay" class="modal-overlay fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+        <div class="modal-content bg-darkPanel w-full max-w-lg rounded-lg border border-gray-700 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800">
+                <h3 id="brain-modal-title" class="text-xl font-bold text-white flex items-center gap-2">Adicionar</h3>
+                <button onclick="closeBrainModal()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div class="p-6 overflow-y-auto">
+                <form id="brain-add-form" class="space-y-4">
+                    <input type="hidden" id="brain-modal-type"><input type="hidden" id="brain-modal-icon"><input type="hidden" id="brain-modal-input-type">
+                    <div id="brain-input-container"></div>
+                    <div class="pt-4 flex justify-end gap-3">
+                        <button type="button" onclick="closeBrainModal()" class="px-4 py-2 text-gray-300 rounded">Cancelar</button>
+                        <button type="submit" id="brain-submit-btn" class="px-6 py-2 bg-blueAccent text-white font-semibold rounded">Confirmar e Treinar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+
+        const defaultConfigs = {
+            fbApiKey: "AIzaSyD7ciSOaWUhxfmqS9Oed02ZTbv3jq3uRxY", fbPid: "aem-ia", fbAuth: "aem-ia.firebaseapp.com",
+            r2Acc: "2ece542306d80259e71a793d20f91a60", r2Bucket: "test03", r2Ak: "0acb5fc1140e93b9ccef3eb9e988d566", r2Sk: "08a6c82bf76bca2a7c680076f19ace373bdb689b90d484878de1b57e90c3fa60",
+            apiUrl: "https://meu-backend-ia.vercel.app/api/chat"
+        };
+
+        // Carregamento de configurações à prova de falhas
+        let savedConfigs = { ...defaultConfigs };
+        try {
+            const localData = localStorage.getItem('admin_site_configs');
+            if (localData) {
+                const parsed = JSON.parse(localData);
+                savedConfigs = { ...defaultConfigs, ...parsed }; // Garante que nunca faltam chaves importantes
+            }
+        } catch (e) {
+            console.error("Erro ao ler configurações locais. A restaurar para os padrões.", e);
+        }
+
+        const firebaseConfig = { 
+            apiKey: savedConfigs.fbApiKey, 
+            authDomain: savedConfigs.fbAuth, 
+            projectId: savedConfigs.fbPid, 
+            storageBucket: savedConfigs.fbPid + ".firebasestorage.app", 
+            messagingSenderId: "853424588469", 
+            appId: "1:853424588469:web:ec1a9756a04d55332f60fc" 
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'aem-ia-admin';
+        
+        let usersRef = null, filesRef = null, brainRef = null;
+        let globalBrainContext = []; 
+        let currentAiMode = 'normal'; 
+        let chatAttachedFile = null;
+
+        AWS.config.update({ accessKeyId: savedConfigs.r2Ak, secretAccessKey: savedConfigs.r2Sk, region: "auto" });
+        const s3 = new AWS.S3({ endpoint: `https://${savedConfigs.r2Acc}.r2.cloudflarestorage.com`, signatureVersion: 'v4', s3ForcePathStyle: true });
+        const API_URL = savedConfigs.apiUrl || "https://meu-backend-ia.vercel.app/api/chat";
+
+        window.toggleSidebar = function() { document.getElementById('sidebar').classList.toggle('-translate-x-full'); document.getElementById('mobile-overlay').classList.toggle('hidden'); };
+        window.switchTab = function(tId, btn) { document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active')); document.getElementById(tId).classList.add('active'); document.querySelectorAll('.nav-btn').forEach(b => {b.classList.remove('btn-active','bg-gray-800','text-blueAccent'); b.classList.add('text-gray-400');}); btn.classList.add('btn-active','bg-gray-800','text-blueAccent'); btn.classList.remove('text-gray-400'); if(window.innerWidth < 768) toggleSidebar(); };
+        window.switchBrainTab = function(tId, btn) { document.querySelectorAll('.brain-tab-content').forEach(el => el.classList.remove('active')); document.getElementById(tId).classList.add('active'); document.querySelectorAll('.brain-tab-btn').forEach(b => {b.classList.remove('bg-blueAccent','text-white'); b.classList.add('bg-gray-800','text-gray-400');}); btn.classList.add('bg-blueAccent','text-white'); btn.classList.remove('bg-gray-800','text-gray-400'); };
+        window.toggleAudioSubTab = function(tId, btn) { document.querySelectorAll('.audio-sub-content').forEach(el => el.classList.add('hidden')); document.getElementById(`sub-audio-${tId}`).classList.remove('hidden'); document.querySelectorAll('.audio-sub-btn').forEach(b => {b.classList.remove('text-blueAccent','border-b-2','border-blueAccent'); b.classList.add('text-gray-400');}); btn.classList.add('text-blueAccent','border-b-2','border-blueAccent'); btn.classList.remove('text-gray-400'); };
+        window.showToast = function(msg, isErr=false) { const t = document.getElementById('toast'); t.textContent = msg; t.className = `fixed top-5 right-5 px-6 py-3 rounded shadow-lg transform transition-transform duration-300 z-50 ${isErr?'bg-red-500':'bg-green-500'} text-white`; t.style.transform = 'translateX(0)'; setTimeout(() => { t.style.transform = 'translateX(150%)'; }, 3000); };
+        function formatBytes(b, d=2) { if(!+b) return '0 Bytes'; const k=1024, s=['Bytes','KB','MB','GB','TB'], i=Math.floor(Math.log(b)/Math.log(k)); return `${parseFloat((b/Math.pow(k,i)).toFixed(d))} ${s[i]}`; }
+
+        async function initAuth() {
+            try {
+                if(typeof __initial_auth_token!=='undefined' && __initial_auth_token) { try{ await signInWithCustomToken(auth, __initial_auth_token); }catch(e){ await signInAnonymously(auth); } }
+                else { await signInAnonymously(auth); }
+            } catch (error) { showToast("Erro de Auth.", true); }
+        }
+        initAuth();
+
+        onAuthStateChanged(auth, (user) => {
+            if (!user) return;
+            usersRef = collection(db, 'artifacts', appId, 'public', 'data', 'usuarios');
+            filesRef = collection(db, 'artifacts', appId, 'public', 'data', 'arquivos_r2');
+            brainRef = collection(db, 'artifacts', appId, 'public', 'data', 'cerebro_ia');
+            iniciarOuvintesDeDados();
+        });
+
+        let currentAudioPlayer = null;
+        window.playR2Audio = function(r2Key) {
+            try { if(currentAudioPlayer) currentAudioPlayer.pause(); const url = s3.getSignedUrl('getObject', { Bucket: savedConfigs.r2Bucket, Key: r2Key, Expires: 3600 }); currentAudioPlayer = new Audio(url); currentAudioPlayer.play(); showToast("Reproduzindo..."); } catch (err) { showToast("Erro player.", true); }
+        };
+
+        function iniciarOuvintesDeDados() {
+            onSnapshot(usersRef, (snap) => {
+                const tbody = document.getElementById('users-table-body'); tbody.innerHTML = ''; document.getElementById('dash-users-count').textContent = snap.size;
+                snap.forEach((d) => { const u = d.data(); tbody.innerHTML += `<tr><td class="p-4 text-white">${u.nome}</td><td class="p-4 text-gray-400">${u.email}</td><td class="p-4 font-semibold ${u.role==='Admin'?'text-red-400':'text-blue-400'}">${u.role}</td><td class="p-4 text-right"><button onclick="window.deleteUser('${d.id}')" class="text-red-500 p-2"><i class="fa-solid fa-trash"></i></button></td></tr>`; });
+            });
+            onSnapshot(filesRef, (snap) => {
+                const tbody = document.getElementById('files-table-body'); tbody.innerHTML = ''; document.getElementById('dash-files-count').textContent = snap.size;
+                snap.forEach((d) => { const a = d.data(); const df = new Date(a.dataUpload).toLocaleDateString('pt-BR', {hour:'2-digit',minute:'2-digit'}); tbody.innerHTML += `<tr><td class="p-4 text-center"><i class="fa-solid ${a.icone} text-2xl"></i></td><td class="p-4 text-white text-sm"><span class="text-gray-500 text-xs">${a.nomeR2}</span></td><td class="p-4 text-gray-400 text-sm">${formatBytes(a.tamanho)}</td><td class="p-4 text-gray-400 text-sm">${df}</td><td class="p-4 text-right"><button onclick="window.deleteFile('${d.id}','${a.nomeR2}')" class="text-red-500 p-2"><i class="fa-solid fa-trash"></i></button></td></tr>`; });
+            });
+            onSnapshot(brainRef, (snap) => {
+                globalBrainContext = [];
+                ['videos','imagens','audios','links','textos','codigos','docs','voz-jarvis'].forEach(g => { const e = document.getElementById(`grid-${g}`); if(e) e.innerHTML = ''; });
+                let count = 0;
+                snap.forEach(dSnap => {
+                    count++; const d = dSnap.data(); d.id = dSnap.id; globalBrainContext.push(d);
+                    let gId = `grid-${d.type}s`; if(d.type==='imagem') gId='grid-imagens'; if(d.type==='código') gId='grid-codigos'; if(d.type==='documento') gId='grid-docs'; if(d.type==='link') gId='grid-links'; if(d.type==='voz jarvis') gId='grid-voz-jarvis';
+                    const grid = document.getElementById(gId); if(!grid) return;
+                    const c = document.createElement('div');
+                    if(d.type==='voz jarvis') {
+                        c.className = "bg-gray-800 p-3 rounded border border-blue-500/30 flex justify-between shadow-sm relative group overflow-hidden";
+                        c.innerHTML = `<div class="flex items-center gap-3 w-[70%] overflow-hidden"><div class="w-10 h-10 shrink-0 bg-blue-900/40 rounded-full flex items-center justify-center"><i class="fa-solid ${d.icon} text-blueAccent"></i></div><div><h4 class="text-xs font-semibold text-gray-200 truncate">${d.title}</h4></div></div><div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity"><button class="text-green-400 p-2" onclick="window.playR2Audio('${d.r2Key}')"><i class="fa-solid fa-play"></i></button><button class="text-red-400 p-2" onclick="window.deleteBrainItem('${dSnap.id}','${d.r2Key||''}')"><i class="fa-solid fa-trash"></i></button></div>`;
+                    } else {
+                        c.className = "bg-gray-800 p-4 rounded-lg border border-gray-700 flex flex-col items-center text-center relative group overflow-hidden shadow-sm";
+                        c.innerHTML = `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity"><button class="text-red-400" onclick="window.deleteBrainItem('${dSnap.id}','${d.r2Key||''}')"><i class="fa-solid fa-trash"></i></button></div><div class="w-12 h-12 bg-gray-900 rounded-full flex items-center justify-center mb-3"><i class="fa-solid ${d.icon} text-xl text-blueAccent"></i></div><h4 class="text-sm font-semibold text-gray-200 w-full truncate">${d.title}</h4><p class="text-xs text-gray-500 mt-1 truncate w-full">${d.subtitle}</p>`;
+                    }
+                    grid.appendChild(c);
+                });
+                document.getElementById('dash-brain-count').innerHTML = `${count} <span class="text-sm font-normal text-gray-400">itens</span>`;
+                if(typeof populateVoices === 'function') populateVoices();
+            });
+        }
+
+        window.openBrainAddModal = function(n, iType, i) {
+            document.getElementById('brain-modal-overlay').classList.add('active');
+            document.getElementById('brain-modal-title').innerHTML = `<i class="fa-solid ${i} text-blueAccent"></i> Adicionar ${n}`;
+            document.getElementById('brain-modal-type').value = n.toLowerCase(); document.getElementById('brain-modal-icon').value = i; document.getElementById('brain-modal-input-type').value = iType;
+            const c = document.getElementById('brain-input-container');
+            if (iType === 'url') c.innerHTML = `<input type="url" id="brain-data-input" class="w-full bg-gray-900 text-white border border-gray-600 rounded px-4 py-3" placeholder="https://..." required>`;
+            else if (iType === 'textarea') c.innerHTML = `<textarea id="brain-data-input" class="w-full h-40 bg-gray-900 text-white font-mono text-sm border border-gray-600 rounded px-4 py-3" required></textarea>`;
+            else c.innerHTML = `<input type="file" id="brain-data-input" accept="${iType}" class="w-full bg-gray-900 text-gray-400 border border-gray-600 rounded p-2 file:bg-blueAccent file:text-white cursor-pointer" required>`;
+        };
+
+        window.closeBrainModal = function() { document.getElementById('brain-modal-overlay').classList.remove('active'); document.getElementById('brain-add-form').reset(); const b = document.getElementById('brain-submit-btn'); b.disabled = false; b.innerHTML = 'Confirmar e Treinar'; };
+
+        document.getElementById('brain-add-form').addEventListener('submit', async function(e) {
+            e.preventDefault(); if (!brainRef) return alert("Banco não conectado.");
+            const btn = document.getElementById('brain-submit-btn'); btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Treinando IA...';
+            const type = document.getElementById('brain-modal-type').value, icon = document.getElementById('brain-modal-icon').value, iType = document.getElementById('brain-modal-input-type').value, iData = document.getElementById('brain-data-input');
+            try {
+                let d = { type: type, icon: icon, dateAdded: new Date().toISOString() };
+                if (iType === 'url') { d.title = iData.value; d.subtitle = "Web"; d.content = iData.value; }
+                else if (iType === 'textarea') { d.title = iData.value.substring(0, 30)+"..."; d.subtitle = "Snippet"; d.content = iData.value; }
+                else {
+                    const f = iData.files[0]; if(!f) throw new Error("Sem arquivo");
+                    const uN = `brain/${Date.now()}_${f.name.replace(/\s+/g, '_')}`;
+                    await s3.putObject({ Bucket: savedConfigs.r2Bucket, Key: uN, Body: f, ContentType: f.type }).promise();
+                    d.title = f.name; d.subtitle = formatBytes(f.size); d.r2Key = uN; d.content = `Arquivo: ${f.name}`;
+                }
+                await addDoc(brainRef, d); showToast(`Salvo no Cérebro!`); closeBrainModal();
+            } catch (err) { showToast("Erro.", true); btn.disabled = false; btn.innerHTML = 'Tentar Novamente'; }
+        });
+
+        window.deleteBrainItem = async (dId, rKey) => { if (!auth.currentUser) return; if(confirm('Apagar do Cérebro?')) { try { if(rKey) await s3.deleteObject({ Bucket: savedConfigs.r2Bucket, Key: rKey }).promise(); await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'cerebro_ia', dId)); showToast('Apagado!'); } catch (e) { showToast('Erro', true); } } };
+
+        // ==========================================
+        // CÉREBRO: LÓGICA DE GERAÇÃO E CHAT (AGORA COM GERAÇÃO VISUAL REAL)
+        // ==========================================
+        const iaForm = document.getElementById('ia-form'), iaInput = document.getElementById('ia-input'), chatBox = document.getElementById('chat-box'), iaBtn = document.getElementById('ia-btn'), micBtn = document.getElementById('mic-btn');
+        window.setAiMode = function(mode, btn) { currentAiMode = mode; document.querySelectorAll('.ai-tool-btn').forEach(b => b.classList.remove('tool-active')); btn.classList.add('tool-active'); iaInput.focus(); };
+
+        document.getElementById('chat-file-upload').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) { chatAttachedFile = f; document.getElementById('chat-attachment-name').textContent = f.name; document.getElementById('chat-attachment-preview').classList.remove('hidden'); } });
+        window.removeChatAttachment = function() { chatAttachedFile = null; document.getElementById('chat-file-upload').value = ''; document.getElementById('chat-attachment-preview').classList.add('hidden'); };
+
+        window.openCodePreview = function(b64) { document.getElementById('code-preview-overlay').classList.remove('hidden'); const i = document.getElementById('code-preview-iframe'); const d = i.contentWindow.document; d.open(); d.write(decodeURIComponent(escape(atob(b64)))); d.close(); };
+        window.closeCodePreview = function() { document.getElementById('code-preview-overlay').classList.add('hidden'); document.getElementById('code-preview-iframe').src = "about:blank"; };
+
+        function parseAndFormatAIResponse(text) {
+            let html = '', parts = text.split('```');
+            for (let i = 0; i < parts.length; i++) {
+                if (i % 2 === 0) html += parts[i].replace(/\n/g, '<br>');
+                else {
+                    let code = parts[i], lang = 'code'; const fN = code.indexOf('\n');
+                    if (fN !== -1) { lang = code.substring(0, fN).trim().toLowerCase(); code = code.substring(fN + 1); }
+                    let sCode = code.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    let pBtn = (lang === 'html' || code.includes('<!DOCTYPE html>')) ? `<button onclick="openCodePreview('${btoa(unescape(encodeURIComponent(code)))}')" class="text-blue-400 bg-blue-900/30 px-2 rounded"><i class="fa-solid fa-play"></i> Prévia</button>` : '';
+                    html += `<div class="bg-gray-900 rounded-lg border border-gray-700 my-4"><div class="bg-gray-800 text-xs px-4 py-2 flex justify-between"><span>${lang}</span>${pBtn}</div><pre class="p-4 overflow-x-auto text-sm text-green-400 font-mono"><code>${sCode}</code></pre></div>`;
+                }
+            }
+            return html;
+        }
+
+        function appendMessage(text, isUser, attName = null, isRawHtml = false) {
+            const div = document.createElement('div'); div.className = `flex gap-3 md:gap-4 ${isUser ? 'flex-row-reverse' : ''} w-full`;
+            const aHtml = isUser ? `<div class="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center"><i class="fa-solid fa-user"></i></div>` : `<div class="w-10 h-10 rounded-full bg-blueAccent flex items-center justify-center font-bold text-white"><i class="fa-solid fa-robot"></i></div>`;
+            const bCls = isUser ? `bg-blueAccent text-white p-3 rounded-lg rounded-tr-none shadow-md` : `bg-[#1e293b] text-gray-200 p-3 rounded-lg rounded-tl-none border border-gray-700 shadow-md overflow-hidden`;
+            
+            let fTxt = '';
+            if (isUser) fTxt = text.replace(/\n/g, '<br>');
+            else if (isRawHtml) fTxt = text; 
+            else fTxt = parseAndFormatAIResponse(text);
+
+            div.innerHTML = `${aHtml}<div class="${bCls}">${attName ? `<div class="mb-2 text-xs bg-blue-900/40 p-2 rounded">Arquivo: ${attName}</div>` : ''}${fTxt}</div>`;
+            chatBox.appendChild(div); chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        async function fetchCohereAI(userMessage, isJarvis = false) {
+            const brainImagens = globalBrainContext.filter(i => i.type === 'imagem').map(i => i.title);
+            const brainVideos = globalBrainContext.filter(i => i.type === 'video' || i.type === 'vídeo').map(i => i.title);
+            
+            let baseMemory = globalBrainContext.map(i => `[${i.type}] ${i.title} - ${i.content}`).join('\n');
+            if(!baseMemory) baseMemory = "Nenhum arquivo treinado.";
+
+            let toolDirective = "";
+            if (isJarvis) {
+                toolDirective = "Atue como J.A.R.V.I.S. Respostas vocais, curtas e precisas.";
+            } else {
+                if (currentAiMode === 'imagem') {
+                    const refs = brainImagens.length > 0 ? `Use OS ESTILOS e TÍTULOS das imagens presentes na base de dados (Cérebro) como FORTE referência e guia visual: [${brainImagens.join(', ')}].` : '';
+                    toolDirective = `Atenção: GERAR IMAGEM. Você DEVE atuar como um engenheiro especialista em prompts. SUA ÚNICA RESPOSTA deve ser APENAS o prompt otimizado EM INGLÊS. Não inclua NENHUM texto adicional, saudações ou conversas. Apenas o prompt descritivo em inglês pronto para ser lido por uma IA geradora. ${refs}`;
+                }
+                else if (currentAiMode === 'video') {
+                    const refs = brainVideos.length > 0 ? `Use as narrativas e descrições dos vídeos na base de dados como referência central de estilo cinematográfico: [${brainVideos.join(', ')}].` : '';
+                    toolDirective = `Atenção: GERAR VÍDEO. Sua resposta deve ser APENAS um prompt técnico em inglês focado na movimentação de câmera, tracking, iluminação e render 3D realista. Responda SOMENTE o prompt em inglês. ${refs}`;
+                }
+                else if (currentAiMode === 'codigo') toolDirective = "Atue como Engenheiro de Software Full-Stack. Crie sites completos usando bloco HTML com Tailwind.";
+                else toolDirective = "Atue como A&M.IA, respondendo de forma consultiva e inteligente.";
+            }
+
+            const promptFinal = `INSTRUÇÃO DE SISTEMA: Você tem total AUTONOMIA.\nDIRETIVA: ${toolDirective}\n\nBASE DE CONHECIMENTO (CÉREBRO):\n${baseMemory}\n\nPEDIDO DO USUÁRIO:\n${userMessage}`;
+
+            const response = await fetch(API_URL, {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ message: promptFinal })
+            });
+
+            if(!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            return data.reply || "Erro na IA.";
+        }
+
+        if (iaForm) {
+            iaForm.addEventListener('submit', async (e) => {
+                e.preventDefault(); const uM = iaInput.value.trim(); if(!uM && !chatAttachedFile) return;
+                const fN = chatAttachedFile ? chatAttachedFile.name : null; const fU = chatAttachedFile;
+                
+                appendMessage(uM, true, fN);
+                iaInput.value = ''; removeChatAttachment();
+                iaBtn.disabled = true; iaBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i>`;
+
+                try {
+                    let finalUserMsg = uM;
+                    if (fU) {
+                        const uN = `chat_uploads/${Date.now()}_${fU.name.replace(/\s+/g, '_')}`;
+                        await s3.putObject({ Bucket: savedConfigs.r2Bucket, Key: uN, Body: fU, ContentType: fU.type }).promise();
+                        finalUserMsg = `[ARQUIVO: ${fU.name}]. ${uM}`;
+                    }
+
+                    let aiReply = "";
+                    let usouFallback = false;
+                    try {
+                        aiReply = await fetchCohereAI(finalUserMsg, false);
+                    } catch (apiError) {
+                        console.warn("Backend offline, usando fallback local para mídia.", apiError);
+                        if (currentAiMode === 'imagem' || currentAiMode === 'video') {
+                            aiReply = uM; 
+                            usouFallback = true;
+                        } else {
+                            throw apiError;
+                        }
+                    }
+
+                    if (currentAiMode === 'imagem') {
+                        const seed = Math.floor(Math.random() * 10000000); 
+                        const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(aiReply)}?width=1024&height=1024&nologo=true&seed=${seed}`;
+                        const aviso = usouFallback ? `<span class="text-orange-400 ml-2 font-bold text-[10px]">(Gerado Direto - IA Backend Offline)</span>` : ``;
+                        const uniqueId = 'img-' + Date.now();
+                        
+                        const htmlImgTag = `
+                            <div class="mb-3 text-xs text-blue-300 border-b border-blue-900 pb-2"><i class="fa-solid fa-wand-magic-sparkles"></i> <b>Prompt:</b> ${aiReply} ${aviso}</div>
+                            
+                            <div id="${uniqueId}-loader" class="flex flex-col items-center justify-center p-8 bg-gray-900 rounded-lg border border-dashed border-gray-700 w-full min-h-[250px]">
+                                <i class="fa-solid fa-circle-notch fa-spin text-4xl text-blueAccent mb-4"></i>
+                                <span class="text-gray-400 text-sm font-semibold">Gerando e renderizando imagem na nuvem...</span>
+                                <span class="text-xs text-gray-500 mt-2">Isto pode demorar alguns segundos.</span>
+                            </div>
+
+                            <img id="${uniqueId}-img" src="${imageUrl}" class="hidden rounded-lg shadow-lg max-w-full h-auto border-2 border-gray-700 w-full object-cover" alt="Imagem Gerada" 
+                                onload="document.getElementById('${uniqueId}-loader').classList.add('hidden'); this.classList.remove('hidden');" 
+                                onerror="document.getElementById('${uniqueId}-loader').innerHTML='<i class=\\'fa-solid fa-image-slash text-red-400 text-4xl mb-3\\'></i><span class=\\'text-red-400 text-sm font-bold\\'>Erro ao carregar a imagem.</span><span class=\\'text-gray-500 text-xs mt-1\\'>O serviço pode estar bloqueado por um AdBlocker ou indisponível temporariamente.</span>';">
+                        `;
+                        appendMessage(htmlImgTag, false, null, true); 
+
+                    } else if (currentAiMode === 'video') {
+                        const videoId = 'vid-gen-' + Date.now();
+                        const videoEndpoint = API_URL.includes('/api/chat') ? API_URL.replace('/api/chat', '/api/video') : API_URL.replace(/\/$/, '') + '/api/video';
+                        
+                        const htmlVidTag = `
+                            <div class="mb-3 text-xs text-blue-300 border-b border-blue-900 pb-2"><i class="fa-solid fa-film"></i> <b>Prompt Processado na Memória:</b> ${aiReply}</div>
+                            <div id="${videoId}" class="p-6 bg-gray-900 rounded-lg border border-dashed border-gray-600 text-center flex flex-col items-center">
+                                <i class="fa-solid fa-circle-notch fa-spin text-3xl text-blue-400 mb-3"></i>
+                                <span class="text-sm text-gray-400">Renderizando vídeo pela rota do backend...</span>
+                                <span class="text-[10px] text-gray-500 mt-1">Conectando a: ${videoEndpoint}</span>
+                            </div>
+                        `;
+                        appendMessage(htmlVidTag, false, null, true);
+
+                        try {
+                            const vidRes = await fetch(videoEndpoint, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ prompt: aiReply })
+                            }).catch(() => ({ ok: false })); 
+                            
+                            if (vidRes.ok) {
+                                const vidData = await vidRes.json();
+                                if(vidData.url) {
+                                    document.getElementById(videoId).outerHTML = `<video src="${vidData.url}" controls class="rounded-lg max-w-full h-auto border-2 border-gray-700 w-full" autoplay loop></video>`;
+                                } else {
+                                    document.getElementById(videoId).innerHTML = `<div class="text-red-400 text-sm"><i class="fa-solid fa-triangle-exclamation"></i> Vídeo finalizado, mas URL não retornada.</div>`;
+                                }
+                            } else {
+                                throw new Error("Endpoint não configurado");
+                            }
+                        } catch(e) {
+                            document.getElementById(videoId).innerHTML = `
+                                <i class="fa-solid fa-server text-red-400 text-2xl mb-2"></i>
+                                <p class="text-xs text-red-300"><b>Atenção Arquiteto:</b> Sua rota <code>/api/video</code> retornou erro ou não foi implementada no servidor.</p>
+                                <p class="text-[10px] text-gray-500 mt-2 text-left">Para funcionar perfeitamente, seu backend em Node/Vercel precisa receber este prompt na rota de vídeo e retornar algo como: <code>{ "url": "https://meu_video.mp4" }</code>.</p>
+                            `;
+                            document.getElementById(videoId).classList.replace('border-gray-600', 'border-red-900/50');
+                            document.getElementById(videoId).classList.replace('bg-gray-900', 'bg-red-900/10');
+                        }
+
+                    } else {
+                        appendMessage(aiReply, false);
+                    }
+
+                } catch (error) { 
+                    let erroMsg = error.message;
+                    if(erroMsg.includes('Failed to fetch')) erroMsg = "Servidor offline ou URL inválida. Verifique em 'Configurações do Site'.";
+                    appendMessage(`Falha na IA: ${erroMsg}`, false); 
+                }
+                finally { iaBtn.disabled = false; iaBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> <span class="hidden md:inline">Enviar</span>`; }
+            });
+        }
+
+        // ==========================================
+        // SISTEMA J.A.R.V.I.S. COM CLONAGEM (ASYNC VOICE API)
+        // ==========================================
+        let isJarvisActive = false; let jarvisRecognition = null; const synth = window.speechSynthesis;
+        window.populateVoices = function() {
+            const selector = document.getElementById('jarvis-native-voice-select'); if(!selector) return; selector.innerHTML = '';
+            const cVoices = globalBrainContext.filter(i => i.type === 'voz jarvis');
+            if (cVoices.length > 0) {
+                const optR2 = document.createElement('optgroup'); optR2.label = "As Suas Vozes (Nuvem R2)";
+                cVoices.forEach(cv => { const o = document.createElement('option'); o.value = `R2:${cv.r2Key}`; o.textContent = `[Áudio] ${cv.title}`; if(localStorage.getItem('jarvis_selected_voice_uri') === `R2:${cv.r2Key}`) o.selected = true; optR2.appendChild(o); });
+                selector.appendChild(optR2);
+            }
+            const voices = synth.getVoices(); let hPt = false;
+            const optNat = document.createElement('optgroup'); optNat.label = "Sintetizador Nativo";
+            voices.forEach(v => { if (v.lang.startsWith('pt')) { hPt = true; const o = document.createElement('option'); o.value = v.voiceURI; o.textContent = `${v.name}`; if(localStorage.getItem('jarvis_selected_voice_uri') === v.voiceURI) o.selected = true; optNat.appendChild(o); } });
+            if(hPt) selector.appendChild(optNat); else if (cVoices.length === 0) selector.innerHTML = '<option value="">Nenhuma voz encontrada.</option>';
+        };
+        if (speechSynthesis.onvoiceschanged !== undefined) speechSynthesis.onvoiceschanged = populateVoices;
+
+        window.testAndSaveJarvisVoice = async function() {
+            const selUri = document.getElementById('jarvis-native-voice-select').value; if(!selUri) return showToast("Selecione voz", true);
+            localStorage.setItem('jarvis_selected_voice_uri', selUri); synth.cancel();
+            if (selUri.startsWith('R2:')) {
+                showToast("Sintetizando backend...");
+                try {
+                    const vE = API_URL.includes('/api/chat') ? API_URL.replace('/api/chat', '/api/voice') : API_URL.replace(/\/$/, '') + '/api/voice';
+                    const res = await fetch(vE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: "Sistemas online." }) }).catch(()=>({ok:false}));
+                    if(!res.ok) throw new Error("Falha API");
+                    const blob = await res.blob(); const url = URL.createObjectURL(blob); if(currentAudioPlayer) currentAudioPlayer.pause(); currentAudioPlayer = new Audio(url); currentAudioPlayer.play(); showToast("Voz Backend OK");
+                } catch (e) { showToast("Backend falhou. Usando nativo.", true); const ut = new SpeechSynthesisUtterance("Voz salva nativa."); ut.lang = 'pt-BR'; synth.speak(ut); }
+            } else { const ut = new SpeechSynthesisUtterance("Sistemas online."); ut.lang = 'pt-BR'; const vs = synth.getVoices(); const sV = vs.find(v => v.voiceURI === selUri); if(sV) ut.voice = sV; synth.speak(ut); showToast("Voz conectada!"); }
+        };
+
+        window.toggleJarvisMode = function() {
+            isJarvisActive = !isJarvisActive;
+            if (isJarvisActive) { document.getElementById('standard-chat-view').classList.add('hidden'); document.getElementById('jarvis-interface-view').classList.remove('hidden'); synth.getVoices(); populateVoices(); } 
+            else { document.getElementById('standard-chat-view').classList.remove('hidden'); document.getElementById('jarvis-interface-view').classList.add('hidden'); if(jarvisRecognition) jarvisRecognition.stop(); synth.cancel(); if(currentAudioPlayer) currentAudioPlayer.pause(); setJarvisVisualState('idle'); }
+        };
+
+        if ('webkitSpeechRecognition' in window) {
+            jarvisRecognition = new webkitSpeechRecognition(); jarvisRecognition.continuous = false; jarvisRecognition.interimResults = false; jarvisRecognition.lang = 'pt-BR';
+            jarvisRecognition.onstart = function() { setJarvisVisualState('listening'); };
+            jarvisRecognition.onresult = async function(e) { const trans = e.results[0][0].transcript; setJarvisVisualState('processing'); try { const res = await fetchCohereAI(trans, true); jarvisSpeak(res); } catch (err) { jarvisSpeak("Erro de conexão central."); setJarvisVisualState('idle'); } };
+            jarvisRecognition.onerror = function(e) { setJarvisVisualState('idle'); };
+            jarvisRecognition.onend = function() { if(document.getElementById('jarvis-status-text').innerText.includes('Ouvindo')) setJarvisVisualState('idle'); };
+        }
+        window.toggleJarvisListening = function() { if (!jarvisRecognition) return alert("Navegador não suporta"); if (document.getElementById('jarvis-visualizer').classList.contains('jarvis-listening')) { jarvisRecognition.stop(); setJarvisVisualState('idle'); } else { synth.cancel(); if(currentAudioPlayer) currentAudioPlayer.pause(); jarvisRecognition.start(); } };
+        window.stopJarvisSpeech = function() { synth.cancel(); if(currentAudioPlayer) currentAudioPlayer.pause(); setJarvisVisualState('idle'); };
+
+        function setJarvisVisualState(state) {
+            const v = document.getElementById('jarvis-visualizer'), s = document.getElementById('jarvis-status-text'), b = document.getElementById('jarvis-listen-btn'), o = document.getElementById('jarvis-orb-core');
+            v.classList.remove('jarvis-listening', 'jarvis-speaking'); o.classList.remove('animate-pulse'); b.classList.remove('bg-red-900/60', 'text-red-400', 'border-red-500'); b.innerHTML = '<i class="fa-solid fa-microphone"></i>';
+            if (state === 'idle') { s.innerHTML = "● Aguardando interação..."; s.className = "text-jarvisCyan text-sm font-semibold tracking-wider uppercase mb-10 h-6"; } 
+            else if (state === 'listening') { v.classList.add('jarvis-listening'); s.innerHTML = "● Ouvindo..."; s.className = "text-red-400 text-sm font-semibold tracking-wider uppercase mb-10 h-6 animate-pulse"; b.classList.add('bg-red-900/60', 'text-red-400', 'border-red-500'); b.innerHTML = '<i class="fa-solid fa-stop"></i>'; }
+            else if (state === 'processing') { o.classList.add('animate-pulse'); s.innerHTML = "● Processando..."; s.className = "text-blue-400 text-sm font-semibold tracking-wider uppercase mb-10 h-6 animate-pulse"; }
+            else if (state === 'speaking') { v.classList.add('jarvis-speaking'); s.innerHTML = "● J.A.R.V.I.S. está falando..."; s.className = "text-jarvisCyan text-sm font-semibold tracking-wider uppercase mb-10 h-6"; }
+        }
+
+        async function jarvisSpeak(text) {
+            if(!isJarvisActive) return; setJarvisVisualState('speaking');
+            const cTxt = text.replace(/[*_#]/g, '').replace(/[\u{1F600}-\u{1F64F}]/gu, ''); const sUri = localStorage.getItem('jarvis_selected_voice_uri');
+            if (sUri && sUri.startsWith('R2:')) {
+                try {
+                    const vE = API_URL.includes('/api/chat') ? API_URL.replace('/api/chat', '/api/voice') : API_URL.replace(/\/$/, '') + '/api/voice';
+                    const res = await fetch(vE, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: cTxt}) }).catch(()=>({ok:false}));
+                    if (!res.ok) throw new Error("API Backend falhou");
+                    const blob = await res.blob(); const url = URL.createObjectURL(blob);
+                    if(currentAudioPlayer) currentAudioPlayer.pause(); currentAudioPlayer = new Audio(url); currentAudioPlayer.onended = () => { if(isJarvisActive) setJarvisVisualState('idle'); }; currentAudioPlayer.play();
+                } catch(e) { speakNativeFallback(cTxt); }
+            } else speakNativeFallback(cTxt, sUri);
+        }
+
+        function speakNativeFallback(text, voiceUri = null) {
+            const ut = new SpeechSynthesisUtterance(text); ut.lang = 'pt-BR'; ut.rate = 1.05; 
+            const vs = synth.getVoices(); let bV = voiceUri && !voiceUri.startsWith('R2:') ? vs.find(v => v.voiceURI === voiceUri) : null;
+            if (!bV) { const pt = vs.filter(v => v.lang.includes('pt')); bV = pt.find(v => v.name.includes('Google') || v.name.includes('Premium')) || pt[0]; }
+            if(bV) ut.voice = bV; ut.onend = () => { if(isJarvisActive) setJarvisVisualState('idle'); }; synth.speak(ut);
+        }
+
+        // ==========================================
+        // OUTRAS CONFIGURAÇÕES GERAIS
+        // ==========================================
+        document.getElementById('cfg-fb-key').value = savedConfigs.fbApiKey; document.getElementById('cfg-fb-pid').value = savedConfigs.fbPid; document.getElementById('cfg-fb-auth').value = savedConfigs.fbAuth; document.getElementById('cfg-r2-acc').value = savedConfigs.r2Acc; document.getElementById('cfg-r2-bucket').value = savedConfigs.r2Bucket; document.getElementById('cfg-r2-ak').value = savedConfigs.r2Ak; document.getElementById('cfg-r2-sk').value = savedConfigs.r2Sk; document.getElementById('cfg-api-url').value = savedConfigs.apiUrl;
+
+        document.getElementById('api-config-form').addEventListener('submit', (e) => {
+            e.preventDefault(); const nC = { fbApiKey: document.getElementById('cfg-fb-key').value, fbPid: document.getElementById('cfg-fb-pid').value, fbAuth: document.getElementById('cfg-fb-auth').value, r2Acc: document.getElementById('cfg-r2-acc').value, r2Bucket: document.getElementById('cfg-r2-bucket').value, r2Ak: document.getElementById('cfg-r2-ak').value, r2Sk: document.getElementById('cfg-r2-sk').value, apiUrl: document.getElementById('cfg-api-url').value };
+            localStorage.setItem('admin_site_configs', JSON.stringify(nC)); showToast("Salvo! Recarregando..."); setTimeout(() => location.reload(), 1500);
+        });
+
+        window.restaurarConfiguracoesPadrao = function() { if(confirm('Restaurar padrão?')){ localStorage.removeItem('admin_site_configs'); location.reload(); } };
+        function aplicarLogoSalva() { const l = localStorage.getItem('admin_site_logo'); const dl = document.querySelectorAll('.default-logo'); const cl = document.querySelectorAll('.custom-logo'); const pI = document.getElementById('logo-preview-img'); if (l) { dl.forEach(e => e.classList.add('hidden')); cl.forEach(e => { e.src = l; e.classList.remove('hidden'); }); if(pI) { pI.src = l; pI.classList.remove('hidden'); } } else { dl.forEach(e => e.classList.remove('hidden')); cl.forEach(e => e.classList.add('hidden')); if(pI) pI.classList.add('hidden'); } } aplicarLogoSalva();
+        document.getElementById('logo-input').addEventListener('change', function(e) { const f = e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = function(evt) { localStorage.setItem('admin_site_logo', evt.target.result); aplicarLogoSalva(); showToast("Logo atualizada!"); }; r.readAsDataURL(f); });
+        window.removerLogo = function() { localStorage.removeItem('admin_site_logo'); aplicarLogoSalva(); showToast("Logo restaurada."); };
+
+        document.getElementById('upload-form').addEventListener('submit', async (e) => {
+            e.preventDefault(); if (!filesRef) return; const f = document.getElementById('file-input').files[0]; if(!f) return;
+            const b = document.getElementById('upload-btn'); const oH = b.innerHTML; b.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Enviando...`; b.disabled = true;
+            const uN = `${Date.now()}_${f.name.replace(/\s+/g, '_')}`;
+            try { await s3.putObject({ Bucket: savedConfigs.r2Bucket, Key: uN, Body: f, ContentType: f.type }).promise(); let i = 'fa-file'; if(f.type.startsWith('image/')) i = 'fa-file-image text-blue-400'; else if(f.type.startsWith('video/')) i = 'fa-file-video text-purple-400'; else if(f.type.startsWith('audio/')) i = 'fa-file-audio text-yellow-400'; await addDoc(filesRef, { nomeOriginal: f.name, nomeR2: uN, tipo: f.type, tamanho: f.size, icone: i, dataUpload: new Date().toISOString() }); showToast('Arquivo R2 salvo!'); e.target.reset(); document.getElementById('file-label-content').innerHTML = `<i class="fa-solid fa-file-arrow-up text-2xl text-gray-400 mb-1"></i><p class="text-xs text-gray-400">Selecionar arquivo</p>`; } catch (err) { showToast('Erro upload', true); } finally { b.innerHTML = oH; b.disabled = false; }
+        });
+
+        document.getElementById('user-form').addEventListener('submit', async (e) => { e.preventDefault(); if (!usersRef) return; const b = e.target.querySelector('button'); b.disabled = true; try { await addDoc(usersRef, { nome: document.getElementById('user-name').value, email: document.getElementById('user-email').value, role: document.getElementById('user-role').value, dataCriacao: new Date().toISOString() }); showToast('Usuário salvo!'); e.target.reset(); } catch (err) { showToast('Erro ao cadastrar', true); } finally { b.disabled = false; } });
+        window.deleteUser = async (id) => { if (!auth.currentUser) return; if(confirm('Remover usuário?')) { try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'usuarios', id)); showToast('Removido!'); } catch (e) { showToast('Erro', true); } } };
+        window.deleteFile = async (dId, nR2) => { if (!auth.currentUser) return; if(confirm('Deletar do R2?')) { try { await s3.deleteObject({ Bucket: savedConfigs.r2Bucket, Key: nR2 }).promise(); await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'arquivos_r2', dId)); showToast('Excluído!'); } catch (e) { showToast('Erro', true); } } };
+    </script>
+</body>
+</html>
